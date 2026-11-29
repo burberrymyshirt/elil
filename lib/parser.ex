@@ -572,7 +572,7 @@ defmodule Elil.Parser do
         |> then(
           &Elil.Logger.error_log_and_die(
             lexer,
-            "expected one of [\":#{&1}\"], but got \":#{Atom.to_string(lexer.token)}\""
+            "expected one of [#{&1}], but got \":#{Atom.to_string(lexer.token)}\""
           )
         )
 
