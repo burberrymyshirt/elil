@@ -169,6 +169,10 @@ defmodule Elil.Parser do
   end
 
   defp parse_term(pid) do
+    # TODO: This function generally has quite a bit of repetitive boilerplate
+    # and duplicated code, I just don't really have a good idea of how to clean
+    # it up, so it is a low priority TODO for now. Just kind of ugly looking.
+
     case Lexer.current(pid) do
       %Token{token: :ident} = lexer ->
         ident = parse_ident(pid)
@@ -199,7 +203,7 @@ defmodule Elil.Parser do
       %Token{token: :let} ->
         case Lexer.shift(pid) do
           %Token{token: :ident} = lexer ->
-            ident = parse_ident(pid)
+            %Parameter{} = typed_name = parse_param_optionally_typed(pid)
 
             term =
               case parse_params(pid, 1) do
@@ -217,32 +221,9 @@ defmodule Elil.Parser do
             1 = length(term)
 
             {:ok,
-             %Definition{
-               type: :var,
-               name: ident,
-               value: term,
-               source_location: lexer.source_location
-             }}
-
-          %Token{} = lexer ->
-            Elil.Logger.error_log_and_die(
-              lexer,
-              "a valid identifier is expected when doing a \"let\" binding, got: :#{Atom.to_string(lexer.token)}"
-            )
-        end
-
-      %Token{token: :ass} ->
-        case Lexer.shift(pid) do
-          %Token{token: :ident} = lexer ->
-            ident = parse_ident(pid)
-            {:ok, term} = parse_params(pid, 1)
-            # validated through parse_params, but this is fine I guess.
-            1 = length(term)
-
-            {:ok,
              struct!(Definition,
-               type: :ass,
-               name: ident,
+               type: :var,
+               name: typed_name,
                value: term,
                source_location: lexer.source_location
              )}
@@ -251,6 +232,87 @@ defmodule Elil.Parser do
             Elil.Logger.error_log_and_die(
               lexer,
               "a valid identifier is expected when doing a \"let\" binding, got: :#{Atom.to_string(lexer.token)}"
+            )
+        end
+
+      %Token{token: :glet} ->
+        case Lexer.shift(pid) do
+          %Token{token: :ident} = lexer ->
+            %Parameter{} = typed_name = parse_param_optionally_typed(pid)
+
+            term =
+              case parse_params(pid, 1) do
+                {:ok, term} ->
+                  term
+
+                {:err, msg} ->
+                  Elil.Logger.error_log_and_die(
+                    lexer.source_location,
+                    EString.replace(msg, "#(func_name)", to_string(lexer.value))
+                  )
+              end
+
+            # validated through parse_params, but this is fine I guess.
+            1 = length(term)
+
+            {:ok,
+             struct!(Definition,
+               type: :gvar,
+               name: typed_name,
+               value: term,
+               source_location: lexer.source_location
+             )}
+
+          %Token{} = lexer ->
+            Elil.Logger.error_log_and_die(
+              lexer,
+              "a valid identifier is expected when doing a \"glet\" binding, got: :#{Atom.to_string(lexer.token)}"
+            )
+        end
+
+      %Token{token: :ass} ->
+        case Lexer.shift(pid) do
+          %Token{token: :ident} = lexer ->
+            # I mean I guess this is fine, but the type is ignored. Unless we wanna use that for anything later.
+            %Parameter{} = typed_name = parse_param_optionally_typed(pid)
+            {:ok, term} = parse_params(pid, 1)
+            1 = length(term)
+
+            {:ok,
+             struct!(Definition,
+               type: :ass,
+               name: typed_name,
+               value: term,
+               source_location: lexer.source_location
+             )}
+
+          %Token{} = lexer ->
+            Elil.Logger.error_log_and_die(
+              lexer,
+              "a valid identifier is expected when doing a variable reassignment, got: :#{Atom.to_string(lexer.token)}"
+            )
+        end
+
+      %Token{token: :gass} ->
+        case Lexer.shift(pid) do
+          %Token{token: :ident} = lexer ->
+            # I mean I guess this is fine, but the type is ignored. Unless we wanna use that for anything later.
+            %Parameter{} = typed_name = parse_param_optionally_typed(pid)
+            {:ok, term} = parse_params(pid, 1)
+            1 = length(term)
+
+            {:ok,
+             struct!(Definition,
+               type: :gass,
+               name: typed_name,
+               value: term,
+               source_location: lexer.source_location
+             )}
+
+          %Token{} = lexer ->
+            Elil.Logger.error_log_and_die(
+              lexer,
+              "a valid identifier is expected when doing a global variable reassignment, got: :#{Atom.to_string(lexer.token)}"
             )
         end
 
@@ -466,6 +528,34 @@ defmodule Elil.Parser do
     end
   end
 
+  defp parse_param_optionally_typed(pid) when is_pid(pid) do
+    expect_token(Lexer.current(pid), :ident)
+    ident = parse_ident(pid)
+    %Token{} = current = Lexer.current(pid)
+
+    case try_expect_token(current, :colon) do
+      :ok ->
+        %Token{} = type = Lexer.shift(pid)
+        :ok = expect_token(type, :ident)
+        # TODO: crash on invalid type, like we do in evaluator
+        type_ident = parse_ident(pid)
+
+        struct!(Parameter,
+          type: EString.to_atom(type_ident),
+          name: ident,
+          source_location: type.source_location
+        )
+
+      {:err, _} ->
+        struct!(Parameter,
+          # TODO: add type inference
+          type: :mixed,
+          name: ident,
+          source_location: current.source_location
+        )
+    end
+  end
+
   defp parse_lit(pid) when is_pid(pid) do
     case Lexer.current(pid) do
       %Token{token: :int} = lexer ->
@@ -527,65 +617,35 @@ defmodule Elil.Parser do
         Lexer.shift(pid)
         {:ok, Enum.reverse(acc)}
 
-      %Token{} = lexer ->
-        :ok = expect_token(lexer, :ident)
-        ident = parse_ident(pid)
-        %Token{} = current = Lexer.current(pid)
-        :ok = expect_token(current, [:colon, :ident, :cparen])
-
-        node =
-          case current do
-            %Token{token: :colon} ->
-              %Token{} = type = Lexer.shift(pid)
-              :ok = expect_token(type, :ident)
-              type_ident = parse_ident(pid)
-
-              struct!(Parameter,
-                type: EString.to_atom(type_ident),
-                name: ident,
-                source_location: type.source_location
-              )
-
-            # validated by previous expect
-            _ ->
-              struct!(Parameter,
-                type: :mixed,
-                name: ident,
-                source_location: current.source_location
-              )
-          end
-
+      %Token{} ->
+        %Parameter{} = node = parse_param_optionally_typed(pid)
         do_parse_func_params(pid, [node | acc])
     end
   end
 
-  defp expect_token(%Token{} = lexer, expected_tokens)
+  defp try_expect_token(%Token{} = lexer, expected_tokens)
        when is_list(expected_tokens) and length(expected_tokens) > 1 do
     case Enum.member?(expected_tokens, lexer.token) do
       true ->
         :ok
 
       false ->
-        expected_tokens
-        |> Enum.map(fn t -> "\":#{Atom.to_string(t)}\"" end)
-        |> Enum.join(", ")
-        |> then(
-          &Elil.Logger.error_log_and_die(
-            lexer,
-            "expected one of [#{&1}], but got \":#{Atom.to_string(lexer.token)}\""
-          )
-        )
-
-        :err
+        {:err,
+         expected_tokens
+         |> Enum.map(fn t -> "\":#{Atom.to_string(t)}\"" end)
+         |> Enum.join(", ")
+         |> then(
+           &"expected one of [#{&1}], but got \":#{Atom.to_string(lexer.token)}\""
+         )}
     end
   end
 
-  defp expect_token(%Token{} = lexer, expected_token)
+  defp try_expect_token(%Token{} = lexer, [expected_token | []])
        when is_list(expected_token) and length(expected_token) <= 1 do
-    expect_token(lexer, List.first!(expected_token))
+    try_expect_token(lexer, expected_token)
   end
 
-  defp expect_token(%Token{} = lexer, expected_token)
+  defp try_expect_token(%Token{} = lexer, expected_token)
        when is_atom(expected_token) do
     case lexer.token do
       ^expected_token ->
@@ -593,12 +653,17 @@ defmodule Elil.Parser do
 
       # TODO: @see logging errors
       _ ->
-        Elil.Logger.error_log_and_die(
-          lexer,
+        msg =
           "expected \":#{Atom.to_string(expected_token)}\", but got \":#{Atom.to_string(lexer.token)}\""
-        )
 
-        :err
+        {:err, msg}
+    end
+  end
+
+  defp expect_token(%Token{} = lexer, expected_token) do
+    case try_expect_token(lexer, expected_token) do
+      :ok -> :ok
+      {:err, msg} -> Elil.Logger.error_log_and_die(lexer, msg)
     end
   end
 

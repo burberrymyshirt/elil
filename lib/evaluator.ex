@@ -181,8 +181,7 @@ defmodule Elil.Evaluator do
   end
 
   # an ident from the parser is expected to be a name of a variable or function.
-  defp eval_node(pid, %type{} = node)
-       when is_pid(pid) and type in [ReferenceNode] do
+  defp eval_node(pid, %ReferenceNode{} = node) when is_pid(pid) do
     eval_reference(pid, node)
   end
 

@@ -75,7 +75,9 @@ defmodule Elil.Lexer do
     def bool_false(), do: :bool_false
     def ident(), do: :ident
     def let(), do: :let
+    def glet(), do: :glet
     def ass(), do: :ass
+    def gass(), do: :gass
     def deffn(), do: :deffn
     def cond_if(), do: :cond_if
     def lt(), do: :lt
@@ -388,6 +390,15 @@ defmodule Elil.Lexer do
     return_lex({Token.ass(), nil}, context, context_updates)
   end
 
+  defp do_lex(%Context{src_rest: <<"gass", rest::binary>>} = context) do
+    context_updates = [
+      src_rest: rest,
+      chars_since_last_newline: context.chars_since_last_newline + 4
+    ]
+
+    return_lex({Token.gass(), nil}, context, context_updates)
+  end
+
   defp do_lex(%Context{src_rest: <<"let", rest::binary>>} = context) do
     context_updates = [
       src_rest: rest,
@@ -395,6 +406,15 @@ defmodule Elil.Lexer do
     ]
 
     return_lex({Token.let(), nil}, context, context_updates)
+  end
+
+  defp do_lex(%Context{src_rest: <<"glet", rest::binary>>} = context) do
+    context_updates = [
+      src_rest: rest,
+      chars_since_last_newline: context.chars_since_last_newline + 4
+    ]
+
+    return_lex({Token.glet(), nil}, context, context_updates)
   end
 
   # identifier base case
