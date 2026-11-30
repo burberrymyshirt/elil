@@ -593,6 +593,7 @@ defmodule Elil.Evaluator do
       :gt -> &Kernel.>(&1, &2)
       :gte -> &Kernel.>=(&1, &2)
       :eq -> &Kernel.===(&1, &2)
+      :neq -> &Kernel.!==(&1, &2)
     end
   end
 
