@@ -5,6 +5,7 @@ defmodule Elil.Evaluator do
   alias Elil.Parser.Condition, as: ConditionNode
   alias Elil.Parser.Definition, as: DefinitionNode
   alias Elil.Parser.Integer, as: IntegerNode
+  alias Elil.Parser.List, as: ListNode
   alias Elil.Parser.Parameter, as: ParameterNode
   alias Elil.Parser.Reference, as: ReferenceNode
   alias Elil.Parser.Scope, as: ScopeNode
@@ -29,6 +30,7 @@ defmodule Elil.Evaluator do
       def string(), do: :string
       def func(), do: :func
       def bool(), do: :bool
+      def list(), do: :list
     end
 
     defimpl String.Chars, for: __MODULE__ do
@@ -48,6 +50,10 @@ defmodule Elil.Evaluator do
 
     def new(_v, :void) do
       struct!(Value, type: Type.void())
+    end
+
+    def new(v, :list) when is_list(v) do
+      struct!(Value, type: Type.list(), value: v)
     end
 
     def new(v, :bool) when is_boolean(v) do
@@ -135,6 +141,7 @@ defmodule Elil.Evaluator do
       GenServer.stop(lexer_pid)
 
       if Elil.Cmd.get_option_bool("print_ast") do
+        # TODO: nicer printing thingy
         IO.inspect(root_node)
       else
         {:ok, context_pid} = GenServer.start_link(Context, [])
@@ -154,6 +161,10 @@ defmodule Elil.Evaluator do
 
   defp eval_node(pid, %m{} = node) when is_pid(pid) and is_lit(m) do
     eval_lit(pid, node)
+  end
+
+  defp eval_node(pid, %ListNode{} = node) when is_pid(pid) do
+    eval_list(pid, node)
   end
 
   defp eval_node(pid, %DefinitionNode{type: :let} = node) when is_pid(pid) do
@@ -278,6 +289,27 @@ defmodule Elil.Evaluator do
         |> Enum.map(&to_string/1)
         |> Enum.map(&IO.write/1)
         |> Value.new(Value.Type.void())
+
+      "shift" ->
+        # hard assert for now
+        true = is_list(args)
+        [%ReferenceNode{} = ref | _] = args
+        list = eval_node(pid, ref)
+        %Value{type: :list} = list
+        [ret | rest] = list.value
+        list = struct!(list, value: rest)
+        # TODO: the ref doesn't know if it has been globally or locally defined.
+        Context.reassign(pid, ref.name, list, :local)
+        ret
+
+      "length" ->
+        true = is_list(args)
+        [%ReferenceNode{} = ref | _] = args
+        list = eval_node(pid, ref)
+        %Value{type: :list} = list
+        # Not very efficient in Elixir
+        ret = length(list.value)
+        Value.new(ret, :int)
 
       "eval" ->
         # hard assert for now
@@ -562,5 +594,10 @@ defmodule Elil.Evaluator do
       :gte -> &Kernel.>=(&1, &2)
       :eq -> &Kernel.===(&1, &2)
     end
+  end
+
+  defp eval_list(pid, %ListNode{} = node) when is_pid(pid) do
+    values = Enum.map(node.value, &eval_node(pid, &1))
+    Value.new(values, Value.Type.list())
   end
 end

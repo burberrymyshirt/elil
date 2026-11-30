@@ -12,7 +12,7 @@ defmodule Elil.Globals do
 
   defguard is_lit(type) when type in [BooleanNode, IntegerNode, StringNode]
 
-  @elil_types [:string, :int, :func, :mixed]
+  @elil_types [:string, :int, :func, :mixed, :list]
 
   def is_builtin_type(t) when is_atom(t) do
     t in @elil_types

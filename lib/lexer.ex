@@ -57,6 +57,8 @@ defmodule Elil.Lexer do
               negate: 0,
               oparen: 0,
               cparen: 0,
+              obrack: 0,
+              cbrack: 0,
               ident: 0,
               dqstr: 0,
               int: 0,
@@ -68,6 +70,8 @@ defmodule Elil.Lexer do
     def cmt(), do: :cmt
     def oparen(), do: :oparen
     def cparen(), do: :cparen
+    def obrack(), do: :obrack
+    def cbrack(), do: :cbrack
     def dqstr(), do: :dqstr
     def colon(), do: :colon
     def int(), do: :int
@@ -242,6 +246,24 @@ defmodule Elil.Lexer do
     ]
 
     return_lex({Token.cparen(), nil}, context, context_updates)
+  end
+
+  defp do_lex(%Context{src_rest: <<"[", rest::binary>>} = context) do
+    context_updates = [
+      src_rest: rest,
+      chars_since_last_newline: context.chars_since_last_newline + 1
+    ]
+
+    return_lex({Token.obrack(), nil}, context, context_updates)
+  end
+
+  defp do_lex(%Context{src_rest: <<"]", rest::binary>>} = context) do
+    context_updates = [
+      src_rest: rest,
+      chars_since_last_newline: context.chars_since_last_newline + 1
+    ]
+
+    return_lex({Token.cbrack(), nil}, context, context_updates)
   end
 
   # int

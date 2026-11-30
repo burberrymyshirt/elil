@@ -7,6 +7,11 @@ defmodule Elil.Parser do
   # require Elil.Utils
   # import Elil.Utils
 
+  defmodule List do
+    @enforce_keys [:source_location, :value]
+    defstruct [:value, :source_location]
+  end
+
   defmodule Integer do
     @enforce_keys [:source_location, :value]
     defstruct [:value, :source_location]
@@ -324,7 +329,7 @@ defmodule Elil.Parser do
         {:ok, fn_params} = parse_func_params(pid)
 
         %Token{token: :oparen} = Lexer.current(pid)
-        Lexer.shift(pid)
+        %Token{token: :oparen} = Lexer.shift(pid)
 
         {:ok, body} =
           parse_scope_term_list(pid)
@@ -336,6 +341,8 @@ defmodule Elil.Parser do
              )}
           )
 
+        # end of deffn
+        expect_token(Lexer.current(pid), :cparen)
         Lexer.shift(pid)
 
         params = [fn_params: fn_params, fn_body: body]
@@ -453,12 +460,7 @@ defmodule Elil.Parser do
          )}
 
       %Token{token: t} when is_lit(t) ->
-        {:ok, lit} = parse_lit(pid)
-
-        # parse_lit can't shift more than it already is, cause then we will end up skipping tokens.
-        Lexer.shift(pid)
-
-        {:ok, lit}
+        parse_lit(pid)
 
       %Token{} = lexer ->
         Elil.Logger.error_log_and_die(
@@ -508,6 +510,13 @@ defmodule Elil.Parser do
             name: parse_ident(pid),
             source_location: lexer.source_location
           )
+
+        do_parse_params(pid, expected_len, call_type, actual_len + 1, [
+          node | acc
+        ])
+
+      %Token{token: :obrack} = _lexer ->
+        node = parse_list(pid)
 
         do_parse_params(pid, expected_len, call_type, actual_len + 1, [
           node | acc
@@ -691,6 +700,29 @@ defmodule Elil.Parser do
            value: l,
            source_location: then_start.source_location
          }}
+    end
+  end
+
+  defp parse_list(pid) do
+    expect_token(Lexer.current(pid), :obrack)
+    Lexer.shift(pid)
+    do_parse_list(pid)
+  end
+
+  defp do_parse_list(pid, acc \\ []) do
+    case Lexer.current(pid) do
+      %Token{token: :cbrack} = l ->
+        Lexer.shift(pid)
+
+        struct!(List,
+          value: Enum.reverse(acc),
+          source_location: l.source_location
+        )
+
+      %Token{} = _l ->
+        # hard assert for now
+        {:ok, node} = parse_term(pid)
+        do_parse_list(pid, [node | acc])
     end
   end
 end
