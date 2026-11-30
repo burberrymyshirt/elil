@@ -259,7 +259,7 @@ defmodule Elil.Context do
         if Map.has_key?(scope.local_symbols, name) do
           {:ok,
            [
-             %Scope{scope | local_symbols: Map.put(scope.symbols, name, value)}
+             %Scope{scope | local_symbols: Map.put(scope.local_symbols, name, value)}
              | rest
            ]}
         else
