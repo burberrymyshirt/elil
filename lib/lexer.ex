@@ -226,7 +226,6 @@ defmodule Elil.Lexer do
     continue_lex(context, context_updates)
   end
 
-  # oparen
   defp do_lex(%Context{src_rest: <<"(", rest::binary>>} = context) do
     context_updates = [
       src_rest: rest,
@@ -236,7 +235,6 @@ defmodule Elil.Lexer do
     return_lex({Token.oparen(), nil}, context, context_updates)
   end
 
-  # cparen
   defp do_lex(%Context{src_rest: <<")", rest::binary>>} = context) do
     context_updates = [
       src_rest: rest,
@@ -446,15 +444,12 @@ defmodule Elil.Lexer do
 
   defp return_lex({token, value}, %Context{} = context, context_updates)
        when is_list(context_updates) and is_atom(token) do
-    lexer = %Token{
-      token: token,
-      value: value,
-      source_location: %SourceLocation{
-        row: Context.current_row(context),
-        col: Context.current_column(context),
-        file_path: context.file_path
-      }
-    }
+    lexer =
+      struct!(Token,
+        token: token,
+        value: value,
+        source_location: Context.location(context)
+      )
 
     {:ok, struct!(context, context_updates), lexer}
   end

@@ -156,12 +156,12 @@ defmodule Elil.Evaluator do
     eval_lit(pid, node)
   end
 
-  defp eval_node(pid, %DefinitionNode{type: :var} = node) when is_pid(pid) do
+  defp eval_node(pid, %DefinitionNode{type: :let} = node) when is_pid(pid) do
     define_symbol(pid, node, :local)
   end
 
   defp eval_node(pid, %DefinitionNode{type: t} = node)
-       when is_pid(pid) and t in [:gvar, :func] do
+       when is_pid(pid) and t in [:glet, :func] do
     define_symbol(pid, node, :global)
   end
 
@@ -319,13 +319,25 @@ defmodule Elil.Evaluator do
   end
 
   defp define_symbol(pid, %DefinitionNode{type: type} = node, into)
-       when is_atom(into) and type in [:var, :gvar] do
+       when is_atom(into) and type in [:let, :glet] do
     # Hard assert for now. Only one value can be assigned to a variable.
     1 = length(node.value)
     [head | _] = node.value
     %Value{} = value = eval_node(pid, head)
 
     do_define_symbol(pid, node.name, value, into, node.source_location)
+  end
+
+  defp do_define_symbol(
+         pid,
+         %ParameterNode{name: name} = parameter,
+         %Value{} = value,
+         into,
+         %SourceLocation{} = source_location
+       )
+       when is_pid(pid) and is_binary(name) and is_atom(into) do
+    # TODO: type check against the optional type passed in ParameterNode.
+    do_define_symbol(pid, parameter.name, value, into, source_location)
   end
 
   defp do_define_symbol(
@@ -353,12 +365,13 @@ defmodule Elil.Evaluator do
     1 = length(node.value)
     [head | _] = node.value
     %Value{} = value = eval_node(pid, head)
+    %ParameterNode{} = reference = node.name
 
-    case Context.reassign(pid, node.name, value, :local) do
+    case Context.reassign(pid, reference, value, :local) do
       {:undefined} ->
         Elil.Logger.error_log_and_die(
           node,
-          "symbol \"#{to_string(node.name)}\" is undefined. To reassign something you need to define it first, using something like the \"let\" keyword."
+          "symbol \"#{to_string(reference.name)}\" is undefined. To reassign something you need to define it first, using something like the \"let\" keyword."
         )
 
       _ ->
@@ -368,13 +381,15 @@ defmodule Elil.Evaluator do
 
   defp eval_gass(pid, %DefinitionNode{type: :gass} = node) when is_pid(pid) do
     # Hard assert for now. Only one value can be assigned to a variable.
-    %Value{} = value = eval_node(pid, node.value)
+    1 = length(node.value)
+    [head | _] = node.value
+    %Value{} = value = eval_node(pid, head)
 
     case Context.reassign(pid, node.name, value, :global) do
       {:undefined} ->
         Elil.Logger.error_log_and_die(
           node,
-          "symbol \"#{to_string(node.name)}\" is undefined. To reassign something you need to define it first, using something like the \"let\" keyword."
+          "symbol \"#{to_string(node.name)}\" is undefined. To reassign something with gass you need to define it first, using something like the \"glet\" keyword."
         )
 
       _ ->

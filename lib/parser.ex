@@ -47,7 +47,7 @@ defmodule Elil.Parser do
   end
 
   defmodule Definition do
-    @types [:func, :var, :gvar, :ass, :gass]
+    @types [:func, :let, :glet, :ass, :gass]
     @enforce_keys [:source_location, :value, :name, :type]
     defstruct [:name, :type, :value, :source_location]
 
@@ -178,8 +178,9 @@ defmodule Elil.Parser do
         ident = parse_ident(pid)
         # we can't validate the length before hitting the evaluator, as the
         # parser doesn't know about the function being defined
+        # TODO: above could possibly be validated with a multi-pass implementation.
         {:ok, params} =
-          case parse_params(pid) do
+          case parse_params(pid, "function") do
             {:ok, params} ->
               {:ok, params}
 
@@ -206,7 +207,7 @@ defmodule Elil.Parser do
             %Parameter{} = typed_name = parse_param_optionally_typed(pid)
 
             term =
-              case parse_params(pid, 1) do
+              case parse_params(pid, "assignment", 1) do
                 {:ok, term} ->
                   term
 
@@ -222,7 +223,7 @@ defmodule Elil.Parser do
 
             {:ok,
              struct!(Definition,
-               type: :var,
+               type: :let,
                name: typed_name,
                value: term,
                source_location: lexer.source_location
@@ -241,7 +242,7 @@ defmodule Elil.Parser do
             %Parameter{} = typed_name = parse_param_optionally_typed(pid)
 
             term =
-              case parse_params(pid, 1) do
+              case parse_params(pid, "assignment", 1) do
                 {:ok, term} ->
                   term
 
@@ -257,7 +258,7 @@ defmodule Elil.Parser do
 
             {:ok,
              struct!(Definition,
-               type: :gvar,
+               type: :glet,
                name: typed_name,
                value: term,
                source_location: lexer.source_location
@@ -275,7 +276,7 @@ defmodule Elil.Parser do
           %Token{token: :ident} = lexer ->
             # I mean I guess this is fine, but the type is ignored. Unless we wanna use that for anything later.
             %Parameter{} = typed_name = parse_param_optionally_typed(pid)
-            {:ok, term} = parse_params(pid, 1)
+            {:ok, term} = parse_params(pid, "assignment", 1)
             1 = length(term)
 
             {:ok,
@@ -298,7 +299,7 @@ defmodule Elil.Parser do
           %Token{token: :ident} = lexer ->
             # I mean I guess this is fine, but the type is ignored. Unless we wanna use that for anything later.
             %Parameter{} = typed_name = parse_param_optionally_typed(pid)
-            {:ok, term} = parse_params(pid, 1)
+            {:ok, term} = parse_params(pid, "assignment", 1)
             1 = length(term)
 
             {:ok,
@@ -354,7 +355,7 @@ defmodule Elil.Parser do
 
         # could pass 2 to parse_params, but I feel like it's fine to let this be variadic.
         # As long as the evaluator can handle it.
-        {:ok, params} = parse_params(pid)
+        {:ok, params} = parse_params(pid, "operator")
 
         {:ok,
          struct!(Reference,
@@ -368,7 +369,7 @@ defmodule Elil.Parser do
 
         # could pass 2 to parse_params, but I feel like it's fine to let this be variadic.
         # As long as the evaluator can handle it.
-        {:ok, params} = parse_params(pid)
+        {:ok, params} = parse_params(pid, "operator")
 
         {:ok,
          struct!(Reference,
@@ -382,7 +383,7 @@ defmodule Elil.Parser do
 
         # could pass 2 to parse_params, but I feel like it's fine to let this be variadic.
         # As long as the evaluator can handle it.
-        {:ok, params} = parse_params(pid)
+        {:ok, params} = parse_params(pid, "operator")
 
         {:ok,
          struct!(Reference,
@@ -396,7 +397,7 @@ defmodule Elil.Parser do
 
         # could pass 2 to parse_params, but I feel like it's fine to let this be variadic.
         # As long as the evaluator can handle it.
-        {:ok, params} = parse_params(pid)
+        {:ok, params} = parse_params(pid, "operator")
 
         {:ok,
          struct!(Reference,
@@ -410,7 +411,7 @@ defmodule Elil.Parser do
 
         # could pass 2 to parse_params, but I feel like it's fine to let this be variadic.
         # As long as the evaluator can handle it.
-        {:ok, params} = parse_params(pid)
+        {:ok, params} = parse_params(pid, "operator")
 
         {:ok,
          struct!(Reference,
@@ -475,23 +476,30 @@ defmodule Elil.Parser do
     end
   end
 
-  defp parse_params(pid, len \\ :unlimited) when is_pid(pid) do
-    do_parse_params(pid, len)
+  defp parse_params(pid, call_type, len \\ :unlimited)
+       when is_pid(pid) and is_binary(call_type) do
+    do_parse_params(pid, len, call_type)
   end
 
-  defp do_parse_params(pid, expected_len, actual_len \\ 0, acc \\ [])
-       when is_pid(pid) and
+  defp do_parse_params(pid, expected_len, call_type, actual_len \\ 0, acc \\ [])
+       when is_pid(pid) and is_binary(call_type) and
               (is_integer(expected_len) or expected_len === :unlimited) and
               is_list(acc) and is_integer(actual_len) do
     case Lexer.current(pid) do
       %Token{token: :oparen} ->
         Lexer.shift(pid)
         {:ok, term} = parse_term(pid)
-        do_parse_params(pid, expected_len, actual_len + 1, [term | acc])
+
+        do_parse_params(pid, expected_len, call_type, actual_len + 1, [
+          term | acc
+        ])
 
       %Token{token: t} when is_lit(t) ->
         {:ok, lit} = parse_lit(pid)
-        do_parse_params(pid, expected_len, actual_len + 1, [lit | acc])
+
+        do_parse_params(pid, expected_len, call_type, actual_len + 1, [
+          lit | acc
+        ])
 
       # Identifier is used as an argument to e.g. a function.
       %Token{token: :ident} = lexer ->
@@ -501,7 +509,9 @@ defmodule Elil.Parser do
             source_location: lexer.source_location
           )
 
-        do_parse_params(pid, expected_len, actual_len + 1, [node | acc])
+        do_parse_params(pid, expected_len, call_type, actual_len + 1, [
+          node | acc
+        ])
 
       %Token{token: :cparen} = _lexer ->
         Lexer.shift(pid)
@@ -512,10 +522,10 @@ defmodule Elil.Parser do
             msg =
               case expected_len > actual_len do
                 true ->
-                  "Too many arguments passed to function: \"#(func_name)\". Expected #{to_string(expected_len)}, but got #{to_string(actual_len)}"
+                  "Too few arguments passed to #{call_type}: \"#(func_name)\". Expected \"#{to_string(expected_len)}\", but got \"#{to_string(actual_len)}\""
 
                 false ->
-                  "Too few arguments passed to function: \"#(func_name)\". Expected \"#{to_string(expected_len)}\", but got \"#{to_string(actual_len)}\""
+                  "Too many arguments passed to #{call_type}: \"#(func_name)\". Expected #{to_string(expected_len)}, but got #{to_string(actual_len)}"
               end
 
             {:err, msg}

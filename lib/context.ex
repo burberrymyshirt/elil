@@ -1,5 +1,6 @@
 defmodule Elil.Context do
   alias Elil.Parser.Reference, as: ReferenceNode
+  alias Elil.Parser.Parameter, as: ParameterNode
   alias Elil.Evaluator.Value
   use GenServer
 
@@ -32,6 +33,17 @@ defmodule Elil.Context do
     # cannot assign void to anything, so we hard fail for now
 
     GenServer.call(pid, {:define_symbol, var_name, value, into})
+  end
+
+  def reassign(
+        pid,
+        %ParameterNode{name: var_name} = parameter,
+        %Value{type: type} = value,
+        into
+      )
+      when is_pid(pid) and is_binary(var_name) and type !== :void and
+             is_atom(into) do
+    reassign(pid, parameter.name, value, into)
   end
 
   def reassign(pid, var_name, %Value{type: type} = value, into)
