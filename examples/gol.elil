@@ -1,0 +1,29 @@
+
+(glet ROWS 24)
+(glet COLS 70)
+
+(glet directions [1 2 3])
+
+(deffn print_arr (v:list) (
+    (if (gt (length v) 0) (
+        (echo (shift v) "\n")
+        (print_arr v)
+        ))))
+
+(print_arr directions)
+
+; (echo (shift))
+
+; (glet directions [
+;                    [0 -1]
+;                    [0 1]
+;                    [1 0]
+;                    [-1 0]
+;                    [-1 -1]
+;                    [1 -1]
+;                    [-1 1]
+;                    [1 1]
+;                  ]
+
+; (glet all-dead false)
+
